@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vídeos para aprender inglés</title>
+<meta name="claude:search" content="Lista personal de vídeos de Facebook para aprender inglés, con enlace a cada vídeo y su duración. Se pueden añadir vídeos, filtrar por minutos, buscar por título o canal y marcar los ya vistos. Parecido a una lista de reproducción o una videoteca sencilla.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0b0b0b);--ink:light-dark(#111,#f2f2f2);--mute:light-dark(#666,#a5a5a5);--line:light-dark(#e4e4e4,#262626);--mint:light-dark(#b8f5d0,#b8f5d0);--mintink:light-dark(#0f5132,#b8f5d0);--card:light-dark(#fafafa,#151515)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Space Grotesk",Inter,sans-serif;line-height:1.05;margin:0}
+.wrap{max-width:1000px;margin:0 auto;padding:0 16px}
+input,select,button{font:inherit;font-size:16px}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #1d8a52;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--mint);color:#0b0b0b;padding:28px 0 22px}
+header h1{font-size:clamp(32px,6vw,48px)}
+header p{margin:8px 0 0;max-width:60ch}
+.stats{display:flex;gap:28px;flex-wrap:wrap;margin-top:18px}
+.stats b{display:block;font:700 30px/1 "Space Grotesk",sans-serif}
+.stats span{font-size:14px}
+</style>
+<header><div class="wrap">
+  <h1>Vídeos para aprender inglés</h1>
+  <p>Tu lista de lecciones de Facebook: pulsa una para abrirla y mira cuánto dura antes de empezar.</p>
+  <div class="stats">
+    <div><b id="sN">0</b><span>vídeos en la lista</span></div>
+    <div><b id="sT">0 min</b><span>de inglés en total</span></div>
+    <div><b id="sV">0</b><span>vistos</span></div>
+  </div>
+</div></header>
+
+<style>
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;padding:18px 0;border-bottom:1px solid var(--line)}
+.bar label{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:4px}
+.bar input,.bar select{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px}
+.bar .q{flex:1 1 200px}
+.bar .n{width:90px}
+.btn{min-height:44px;padding:0 18px;border-radius:8px;border:0;background:var(--ink);color:var(--bg);font-weight:600}
+.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.hidden-note{font-size:14px;color:var(--mute);margin:10px 0 0}
+</style>
+<section class="wrap">
+  <div class="bar">
+    <label class="q">Buscar<input id="q" type="search" placeholder="Título o canal"></label>
+    <label>Mín. (min)<input id="min" class="n" type="number" min="0" value="5"></label>
+    <label>Máx. (min)<input id="max" class="n" type="number" min="0" value="30"></label>
+    <label>Orden<select id="ord"><option value="dur">Más cortos primero</option><option value="durd">Más largos primero</option><option value="ch">Por canal</option><option value="new">Últimos añadidos</option></select></label>
+    <label>Mostrar<select id="seen"><option value="all">Todos</option><option value="todo">Pendientes</option><option value="done">Vistos</option></select></label>
+    <button class="btn" id="addBtn" type="button">+ Añadir vídeo</button>
+  </div>
+  <p class="hidden-note" id="note"></p>
+</section>
+
+<style>
+#form{display:none;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin:16px 0;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+#form.open{display:grid}
+#form label{display:flex;flex-direction:column;font-size:13px;color:var(--mute);gap:4px}
+#form input{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px}
+#form .wide{grid-column:1/-1}
+#form .acts{grid-column:1/-1;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+#err{color:#c0392b;font-size:14px}
+#err.ok{color:var(--mute)}
+.more{display:none;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+.more.show{display:grid}
+#probe{position:absolute;left:-10000px;top:0;width:500px;height:300px;overflow:hidden}
+</style>
+<section class="wrap">
+  <form id="form" autocomplete="off">
+    <label class="wide">Pega el enlace del vídeo de Facebook<input id="fUrl" type="url" required placeholder="https://www.facebook.com/…/videos/…"></label>
+    <div class="more wide" id="more">
+      <label>Título<input id="fTit" type="text" placeholder="Se rellena solo si el enlace lo trae"></label>
+      <label>Canal<input id="fCh" type="text" placeholder="Se rellena solo"></label>
+      <label>Duración (mm:ss o h:mm:ss)<input id="fDur" type="text" placeholder="Se lee sola del vídeo" inputmode="numeric"></label>
+    </div>
+    <div class="acts"><button class="btn" type="submit" id="save">Añadir</button><button class="btn ghost" type="button" id="cancel">Cancelar</button><span id="err"></span></div>
+  </form>
+  <div id="probe" aria-hidden="true"></div>
+</section>
+
+<style>
+#list{list-style:none;margin:8px 0 40px;padding:0}
+#list li{display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:14px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+.dur{font:700 20px/1 "Space Grotesk",sans-serif;text-align:center;background:var(--mint);color:#0b0b0b;border-radius:10px;padding:14px 4px}
+.dur small{display:block;font:400 11px Inter,sans-serif;margin-top:4px}
+#list a{color:var(--ink);font-weight:600;text-decoration:none}
+#list a:hover{text-decoration:underline}
+.ch{font-size:14px;color:var(--mute)}
+.done a{color:var(--mute);text-decoration:line-through}
+.ops{display:flex;gap:6px}
+.ops button{min-width:44px;min-height:44px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--ink);font-size:14px}
+.ops .on{background:var(--mint);color:#0b0b0b;border-color:transparent}
+.empty{padding:30px 0;color:var(--mute)}
+@media(max-width:560px){#list li{grid-template-columns:70px minmax(0,1fr)}.ops{grid-column:2}}
+footer{font-size:13px;color:var(--mute);padding:0 0 40px}
+</style>
+<section class="wrap">
+  <ul id="list"></ul>
+  <footer>Los vídeos iniciales son de páginas públicas de Facebook (JForrest English, mmmEnglish, Speak English with Vanessa y Learn English with TV Series), con la duración que mostraba Facebook el 21/12/2026. La lista y lo marcado como visto se guardan en este navegador. Al añadir un enlace, la duración se lee con el reproductor oficial de Facebook; si el vídeo no se puede incrustar, pulsa ✎ para escribirla.</footer>
+</section>
+
+<script>
+{
+const P='https://www.facebook.com/';
+const SEED=[
+ ['jf1','JForrestEnglish/videos/1039254135930295/','Read the BBC News with me | Advanced English Lesson','JForrest English','34:23'],
+ ['mm1','mmmenglish/videos/5116594868378832/','Lección de vocabulario para el día a día','mmmEnglish','19:41'],
+ ['mm2','mmmenglish/videos/505100797856380/','5 tips to sound more confident using English at work','mmmEnglish','10:44'],
+ ['mm3','mmmenglish/videos/489604369209212/','4 Simple, Everyday Habits to Improve Your English','mmmEnglish','13:51'],
+ ['va1','speakenglishwithvanessa/videos/908382899845068/','English quiz: grate vs great','Speak English with Vanessa','15:00'],
+ ['va2','speakenglishwithvanessa/videos/1403313486446946/','Top 33 Phrasal Verbs: How to Pronounce and Use','Speak English with Vanessa','9:02'],
+ ['va3','speakenglishwithvanessa/videos/1383478771763751/','Pronounce 100 Most Important Words in English','Speak English with Vanessa','10:48'],
+ ['va4','speakenglishwithvanessa/videos/1343051495806479/','How to Understand Native English Speakers','Speak English with Vanessa','9:54'],
+ ['va5','speakenglishwithvanessa/videos/1361844263927202/','8 Easy English Book Recommendations','Speak English with Vanessa','17:46'],
+ ['va6','speakenglishwithvanessa/videos/1342654392512856/','Deep Vocabulary: FEELING [Advanced English Lesson]','Speak English with Vanessa','7:28'],
+ ['va7','speakenglishwithvanessa/videos/1210570072387956/','Learn English with Music','Speak English with Vanessa','5:56'],
+ ['tv1','learnenglishwithtvseries/videos/299819434286931/','Learn English with The Big Bang Theory','Learn English with TV Series','8:13']
+].map(([id,u,t,c,d],i)=>({id,url:P+u,t,c,d,added:i}));
+
+const KEY='fbEnglishVideos.v1';
+const $=i=>document.getElementById(i);
+const secs=d=>String(d).trim().split(':').reduce((a,b)=>a*60+(+b||0),0);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let state;
+
+const fmt=s=>{s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),r=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${r}`:`${m}:${r}`};
+function normUrl(u){u=String(u).trim();if(!/^https?:\/\//i.test(u))u='https://'+u;try{const x=new URL(u);x.protocol='https:';if(/(^|\.)facebook\.com$/i.test(x.hostname))x.hostname='www.facebook.com';x.hash='';
+  const keep=new URLSearchParams();['v','story_fbid','id'].forEach(k=>x.searchParams.has(k)&&keep.set(k,x.searchParams.get(k)));x.search=keep.toString();return x.toString()}catch(e){return u}}
+function guess(url){let t='',c='';try{const p=new URL(url).pathname.split('/').filter(Boolean);
+  if(p[0]&&!/^(watch|reel|reels|share|videos|\d+)$/i.test(p[0]))c=p[0].replace(/[._-]+/g,' ').replace(/([a-z])([A-Z])/g,'$1 $2');
+  const i=p.indexOf('videos');const s=i>=0?p[i+1]:'';if(s&&!/^\d+$/.test(s)){t=decodeURIComponent(s).replace(/-+/g,' ').trim();t=t.charAt(0).toUpperCase()+t.slice(1)}}catch(e){}
+  return {t:t||('Vídeo de '+(c||'Facebook')),c}}
+// Lee la duración con el reproductor incrustado oficial de Facebook (SDK). No funciona si el vídeo no permite incrustarse.
+let sdk=null;
+function loadSdk(){if(sdk)return sdk;sdk=new Promise(res=>{if(window.FB)return res(window.FB);window.fbAsyncInit=()=>{try{FB.init({xfbml:false,version:'v21.0'})}catch(e){}res(window.FB)};
+  const s=document.createElement('script');s.async=true;s.crossOrigin='anonymous';s.src='https://connect.facebook.net/es_ES/sdk.js';s.onerror=()=>res(null);document.body.appendChild(s);setTimeout(()=>res(window.FB||null),12000)});return sdk}
+async function probeDuration(url){const FB=await loadSdk();if(!FB||!FB.XFBML)return 0;
+  return new Promise(res=>{const id='p'+Date.now(),box=$('probe');let done=false,t0;
+    const end=v=>{if(done)return;done=true;clearInterval(t0);clearTimeout(to);try{FB.Event.unsubscribe('xfbml.ready',on)}catch(e){}box.innerHTML='';res(v)};
+    const on=m=>{if(m.type!=='video'||m.id!==id)return;const pl=m.instance;let n=0;t0=setInterval(()=>{let d=0;try{d=pl.getDuration()}catch(e){}if(d>0)end(d);else if(++n>40)end(0)},300)};
+    const to=setTimeout(()=>end(0),20000);
+    FB.Event.subscribe('xfbml.ready',on);
+    box.innerHTML='';const el=document.createElement('div');el.className='fb-video';el.id=id;el.setAttribute('data-href',url);el.setAttribute('data-width','500');box.appendChild(el);
+    try{FB.XFBML.parse(box)}catch(e){end(0)}})}
+
+function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.v))return s}catch(e){}return {v:SEED.slice(),seen:{}}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}
+
+function render(){
+  const q=$('q').value.trim().toLowerCase(),mn=(+$('min').value||0)*60,mxv=$('max').value,mx=mxv===''?Infinity:+mxv*60,ord=$('ord').value,sf=$('seen').value;
+  let rows=state.v.filter(x=>{const s=secs(x.d);return (!x.d||s>=mn&&s<=mx)&&(!q||(x.t+' '+x.c).toLowerCase().includes(q))&&(sf==='all'||(sf==='done')===!!state.seen[x.id])});
+  const out=state.v.filter(x=>{const s=secs(x.d);return x.d&&(s<mn||s>mx)}).length;
+  const by={dur:(a,b)=>secs(a.d)-secs(b.d),durd:(a,b)=>secs(b.d)-secs(a.d),ch:(a,b)=>a.c.localeCompare(b.c)||secs(a.d)-secs(b.d),new:(a,b)=>b.added-a.added}[ord];
+  rows.sort(by);
+  $('list').innerHTML=rows.length?rows.map(x=>{const done=!!state.seen[x.id];return `<li class="${done?'done':''}">
+    <div class="dur">${x.d?esc(x.d):'¿?'}<small>${x.d?Math.round(secs(x.d)/60)+' min':'sin dato'}</small></div>
+    <div><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.t)}</a><div class="ch">${esc(x.c||'Sin canal')}</div></div>
+    <div class="ops"><button type="button" data-edit="${esc(x.id)}" aria-label="Editar">✎</button><button type="button" data-seen="${esc(x.id)}" class="${done?'on':''}" aria-label="Marcar como visto">${done?'✓ Visto':'Visto'}</button><button type="button" data-del="${esc(x.id)}" aria-label="Quitar de la lista">✕</button></div></li>`}).join(''):'<li class="empty">No hay vídeos con estos filtros.</li>';
+  $('note').textContent=out?`${out} vídeo${out>1?'s':''} fuera del rango de duración (cambia mín./máx. para verlo${out>1?'s':''}).`:'';
+  const tot=state.v.reduce((a,x)=>a+secs(x.d),0);
+  $('sN').textContent=state.v.length;$('sT').textContent=Math.round(tot/60)+' min';$('sV').textContent=state.v.filter(x=>state.seen[x.id]).length;
+}
+
+function start(d){
+  state=(d&&d.v)?d:load();
+  ['q','min','max','ord','seen'].forEach(i=>$(i).addEventListener('input',render));
+  let editing=null;
+  const msg=(t,ok)=>{$('err').textContent=t;$('err').className=ok?'ok':''};
+  const close=()=>{$('form').reset();$('form').classList.remove('open');$('more').classList.remove('show');$('save').textContent='Añadir';$('save').disabled=false;editing=null;msg('')};
+  $('addBtn').addEventListener('click',()=>{const o=$('form').classList.contains('open');close();if(!o){$('form').classList.add('open');$('fUrl').focus()}});
+  $('cancel').addEventListener('click',close);
+  $('form').addEventListener('submit',async e=>{
+    e.preventDefault();
+    const url=normUrl($('fUrl').value);
+    if(!/^https:\/\/([a-z0-9-]+\.)*(facebook\.com|fb\.watch)\//i.test(url)){msg('El enlace debe ser de facebook.com o fb.watch.');return}
+    let d=$('fDur').value.trim();
+    if(d&&!/^\d{1,2}(:\d{2}){1,2}$/.test(d)){msg('Escribe la duración como 12:30 o 1:05:00.');return}
+    if(editing){const x=state.v.find(v=>v.id===editing);if(x){x.url=url;x.t=$('fTit').value.trim()||x.t;x.c=$('fCh').value.trim();x.d=d}save();close();render();return}
+    if(state.v.some(v=>normUrl(v.url)===url)){msg('Ese vídeo ya está en la lista.');return}
+    const g=guess(url);
+    if(!d){$('save').disabled=true;msg('Leyendo la duración del vídeo…',true);const s=await probeDuration(url);d=s?fmt(s):''}
+    state.v.push({id:'u'+Date.now(),url,t:$('fTit').value.trim()||g.t,c:$('fCh').value.trim()||g.c,d,added:Date.now()});
+    save();close();render();
+    if(!d)msg('');
+    if(!d)$('note').textContent='No se pudo leer la duración de este vídeo: pulsa ✎ para escribirla.';
+  });
+  $('list').addEventListener('click',e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.edit){const x=state.v.find(v=>v.id===b.dataset.edit);if(!x)return;close();editing=x.id;$('fUrl').value=x.url;$('fTit').value=x.t;$('fCh').value=x.c;$('fDur').value=x.d;$('more').classList.add('show');$('save').textContent='Guardar';$('form').classList.add('open');$('form').scrollIntoView({block:'nearest'});$('fTit').focus();return}
+    if(b.dataset.seen){const id=b.dataset.seen;state.seen[id]=!state.seen[id];}
+    if(b.dataset.del){state.v=state.v.filter(x=>x.id!==b.dataset.del);delete state.seen[b.dataset.del];}
+    save();render();
+  });
+  addEventListener('claude:export',e=>e.detail.setRows('#list',state.v.map(x=>({'Título':x.t,'Canal':x.c,'Duración':x.d,'Enlace':x.url,'Visto':state.seen[x.id]?'Sí':'No'}))));
+  window.claude?.hot?.snapshot?.(()=>state);
+  render();
+}
+window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
+}
+</script>
+</body>
+</html>
