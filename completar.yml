@@ -1,0 +1,123 @@
+name: Completar datos de los vídeos
+
+on:
+  push:
+    paths: ['videos.json']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: completar
+  cancel-in-progress: false
+
+jobs:
+  completar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install --quiet requests yt-dlp
+      - name: Buscar título y duración
+        run: |
+          python - <<'EOF'
+          import json, re, html, subprocess, requests
+          UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36'
+
+          def fmt(s):
+              s = int(round(s)); h, m, r = s // 3600, s % 3600 // 60, s % 60
+              return f'{h}:{m:02d}:{r:02d}' if h else f'{m}:{r:02d}'
+
+          def meta(t, prop):
+              m = re.search(r'<meta[^>]+(?:property|name)="' + re.escape(prop) + r'"[^>]+content="([^"]*)"', t)
+              return html.unescape(m.group(1)) if m else ''
+
+          def from_page(url):
+              out = {}
+              try:
+                  r = requests.get(url, headers={'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.8'}, timeout=25)
+                  t = r.text
+                  out['final'] = r.url
+                  out['og_url'] = meta(t, 'og:url')
+                  out['og_title'] = meta(t, 'og:title')
+                  m = re.search(r'"playable_duration_in_ms":(\d+)', t) or re.search(r'"length_in_second":([\d.]+)', t)
+                  if m:
+                      v = float(m.group(1))
+                      out['dur'] = v / 1000 if 'ms' in m.re.pattern else v
+              except Exception as e:
+                  print('  página:', e)
+              return out
+
+          def from_ytdlp(url):
+              try:
+                  p = subprocess.run(['yt-dlp', '-J', '--no-warnings', '--no-playlist', url], capture_output=True, text=True, timeout=90)
+                  if p.returncode == 0:
+                      j = json.loads(p.stdout)
+                      return {'title': j.get('title') or '', 'dur': j.get('duration') or 0,
+                              'ch': j.get('uploader') or j.get('channel') or '', 'url': j.get('webpage_url') or ''}
+                  print('  yt-dlp:', p.stderr.strip()[-300:])
+              except Exception as e:
+                  print('  yt-dlp:', e)
+              return {}
+
+          def split_title(t):
+              parts = [p.strip() for p in t.split(' | ') if p.strip()]
+              if parts and re.search(r'(reproducciones|views|reacciones|reactions)', parts[0], re.I):
+                  parts = parts[1:]
+              if len(parts) >= 2:
+                  return ' | '.join(parts[:-1]), parts[-1]
+              return (parts[0] if parts else ''), ''
+
+          data = json.load(open('videos.json', encoding='utf-8'))
+          changed = False
+          for x in data.get('v', []):
+              url = x.get('url', '')
+              need = (not x.get('d')) or x.get('auto') or '/share/' in url or 'fb.watch' in url
+              if not need or x.get('tries', 0) >= 3:
+                  continue
+              print('->', url)
+              x['tries'] = x.get('tries', 0) + 1
+              changed = True
+              p = from_page(url)
+              canon = p.get('og_url') or ''
+              title, ch = split_title(p.get('og_title', ''))
+              dur = p.get('dur', 0)
+              if not dur or not title:
+                  y = from_ytdlp(canon or p.get('final') or url)
+                  if not y and canon:
+                      y = from_ytdlp(url)
+                  dur = dur or y.get('dur', 0)
+                  title = title or y.get('title', '')
+                  ch = ch or y.get('ch', '')
+                  canon = canon or (y.get('url') if '/share/' not in (y.get('url') or '/share/') else '')
+              if not canon:
+                  f = p.get('final', '')
+                  if re.search(r'/(videos|reel|watch)', f) and '/login' not in f:
+                      canon = f.split('?')[0] if '/watch' not in f else f
+              if canon and canon != url:
+                  x.setdefault('src', url); x['url'] = canon
+              if title and (x.get('auto') or not x.get('t')):
+                  x['t'] = title
+                  if ch: x['c'] = ch
+                  x.pop('auto', None)
+              if dur and not x.get('d'):
+                  x['d'] = fmt(dur)
+              if x.get('d') and not x.get('auto') and '/share/' not in x['url']:
+                  x.pop('tries', None)
+              print('   ', x.get('t'), '|', x.get('c'), '|', x.get('d'), '|', x['url'])
+
+          if changed:
+              json.dump(data, open('videos.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+          EOF
+      - name: Guardar cambios
+        run: |
+          if git diff --quiet; then echo "Sin cambios"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git add videos.json
+          git commit -m "Completar título y duración de vídeos"
+          for i in 1 2 3; do git pull --rebase && git push && exit 0; sleep 5; done
+          exit 1

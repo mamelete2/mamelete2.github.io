@@ -49,6 +49,15 @@ header p{margin:8px 0 0;max-width:60ch}
 .btn{min-height:44px;padding:0 18px;border-radius:8px;border:0;background:var(--ink);color:var(--bg);font-weight:600}
 .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
 .hidden-note{font-size:14px;color:var(--mute);margin:10px 0 0}
+#sync{display:none;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:14px 0 0;font-size:15px}
+#sync.open,#sync.warn{display:block}
+#sync.warn:not(.open) #syncForm{display:none}
+#sync p{margin:0 0 10px}
+#sync a{color:inherit}
+#sync .row{display:flex;gap:8px;flex-wrap:wrap}
+#sync input{flex:1 1 220px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px}
+#syncState b{color:#1d8a52}
+.pend{font-size:12px}
 </style>
 <section class="wrap">
   <div class="bar">
@@ -58,6 +67,15 @@ header p{margin:8px 0 0;max-width:60ch}
     <label>Orden<select id="ord"><option value="dur">Más cortos primero</option><option value="durd">Más largos primero</option><option value="ch">Por canal</option><option value="new">Últimos añadidos</option></select></label>
     <label>Mostrar<select id="seen"><option value="all">Todos</option><option value="todo">Pendientes</option><option value="done">Vistos</option></select></label>
     <button class="btn" id="addBtn" type="button">+ Añadir vídeo</button>
+    <button class="btn ghost" id="syncBtn" type="button">GitHub</button>
+  </div>
+  <div id="sync">
+    <p id="syncState"></p>
+    <div id="syncForm">
+      <p>La lista se guarda en <b>videos.json</b> de tu repositorio y GitHub completa solo el título y la duración. Pega un token de GitHub (solo hace falta una vez por dispositivo).
+      <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Crear token</a>: «Only select repositories» → mamelete2.github.io, y en permisos «Contents: Read and write».</p>
+      <div class="row"><input id="tok" type="password" autocomplete="off" placeholder="github_pat_…"><button class="btn" id="tokSave" type="button">Conectar</button><button class="btn ghost" id="tokDel" type="button">Desconectar</button></div>
+    </div>
   </div>
   <p class="hidden-note" id="note"></p>
 </section>
@@ -107,7 +125,7 @@ footer{font-size:13px;color:var(--mute);padding:0 0 40px}
 </style>
 <section class="wrap">
   <ul id="list"></ul>
-  <footer>Los vídeos iniciales son de páginas públicas de Facebook (JForrest English, mmmEnglish, Speak English with Vanessa y Learn English with TV Series), con la duración que mostraba Facebook el 21/12/2026. La lista y lo marcado como visto se guardan en este navegador. Al añadir un enlace, la duración se lee con el reproductor oficial de Facebook; si el vídeo no se puede incrustar, pulsa ✎ para escribirla.</footer>
+  <footer>Los vídeos iniciales son de páginas públicas de Facebook (JForrest English, mmmEnglish, Speak English with Vanessa y Learn English with TV Series), con la duración que mostraba Facebook el 21/12/2026. Con GitHub conectado, la lista se guarda en videos.json de tu repositorio y GitHub completa el título y la duración en uno o dos minutos. Si algún dato no aparece, pulsa ✎ para escribirlo.</footer>
 </section>
 
 <script>
@@ -157,6 +175,63 @@ async function probeDuration(url){const FB=await loadSdk();if(!FB||!FB.XFBML)ret
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&Array.isArray(s.v))return s}catch(e){}return {v:SEED.slice(),seen:{}}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}
 
+// ---- Guardado en GitHub (videos.json del repositorio) ----
+const REPO='mamelete2/mamelete2.github.io',FILE='videos.json',TKEY='fbEnglishVideos.token';
+let token='';try{token=localStorage.getItem(TKEY)||''}catch(e){}
+let synced=false,syncErr='';
+const b64d=s=>new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g,'')),c=>c.charCodeAt(0)));
+const b64e=s=>{const b=new TextEncoder().encode(s);let o='';for(let i=0;i<b.length;i+=8192)o+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(o)};
+const waiting=x=>synced&&!x.d&&(x.tries||0)<3;
+async function ghGet(){
+  const r=await fetch(`https://api.github.com/repos/${REPO}/contents/${FILE}?ref=main&_=${Date.now()}`,{cache:'no-store',headers:token?{Authorization:'Bearer '+token}:{}});
+  if(r.status===404)return {sha:null,data:null};
+  if(!r.ok)throw new Error(r.status===401?'El token no es válido o ha caducado.':'GitHub respondió '+r.status);
+  const j=await r.json();return {sha:j.sha,data:JSON.parse(b64d(j.content))};
+}
+async function ghPut(data,sha,message){
+  const r=await fetch(`https://api.github.com/repos/${REPO}/contents/${FILE}`,{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+    body:JSON.stringify({message,branch:'main',content:b64e(JSON.stringify(data,null,1)),...(sha?{sha}:{})})});
+  if(r.status===409||r.status===422)return false;
+  if(!r.ok)throw new Error(r.status===401||r.status===403?'El token no tiene permiso de escritura en el repositorio.':'GitHub respondió '+r.status);
+  return true;
+}
+const clean=d=>({v:Array.isArray(d?.v)?d.v:[],seen:d?.seen||{}});
+// Aplica un cambio sobre la versión más reciente de GitHub (y localmente si no hay token)
+async function commit(fn,message){
+  fn(state);save();render();
+  if(!token)return;
+  for(let i=0;i<4;i++){
+    try{const {sha,data}=await ghGet();const d=clean(data||state);if(data)fn(d);
+      if(await ghPut(d,sha,message)){state=d;synced=true;syncErr='';save();render();showSync();poll();return}}
+    catch(e){syncErr=e.message;showSync();return}
+  }
+  syncErr='No se pudo guardar en GitHub, inténtalo otra vez.';showSync();
+}
+async function pull(){
+  if(!token){showSync();
+    // Sin token: si este navegador no tiene lista guardada, muestra la de GitHub
+    let has=false;try{has=!!localStorage.getItem(KEY)}catch(e){}
+    if(!has)try{const {data}=await ghGet();if(data){state=clean(data);save();render()}}catch(e){}
+    return}
+  try{const {data}=await ghGet();
+    if(data){state=clean(data);synced=true;syncErr='';save();render();poll()}
+    else{await commit(()=>{},'Crear lista de vídeos')}}
+  catch(e){syncErr=e.message}
+  showSync();
+}
+let polling=0;
+function poll(){ // espera a que GitHub complete título y duración
+  if(polling||!state.v.some(waiting))return;let n=0;
+  polling=setInterval(async()=>{n++;try{const {data}=await ghGet();if(data){state=clean(data);save();render()}}catch(e){}
+    if(n>=12||!state.v.some(waiting)){clearInterval(polling);polling=0;render()}},15000);
+}
+function showSync(){
+  const el=$('sync');
+  $('syncState').innerHTML=token?(syncErr?'⚠️ '+esc(syncErr):(synced?'<b>✓ Conectado a GitHub.</b> La lista se guarda en tu repositorio.':'Conectando con GitHub…')):'⚠️ La lista solo está guardada en este navegador y el iPhone puede borrarla. Conecta GitHub para no perderla.';
+  el.classList.toggle('warn',!token||!!syncErr);
+  $('tokDel').style.display=token?'':'none';
+}
+
 function render(){
   const q=$('q').value.trim().toLowerCase(),mn=(+$('min').value||0)*60,mxv=$('max').value,mx=mxv===''?Infinity:+mxv*60,ord=$('ord').value,sf=$('seen').value;
   let rows=state.v.filter(x=>{const s=secs(x.d);return (!x.d||s>=mn&&s<=mx)&&(!q||(x.t+' '+x.c).toLowerCase().includes(q))&&(sf==='all'||(sf==='done')===!!state.seen[x.id])});
@@ -164,7 +239,7 @@ function render(){
   const by={dur:(a,b)=>secs(a.d)-secs(b.d),durd:(a,b)=>secs(b.d)-secs(a.d),ch:(a,b)=>a.c.localeCompare(b.c)||secs(a.d)-secs(b.d),new:(a,b)=>b.added-a.added}[ord];
   rows.sort(by);
   $('list').innerHTML=rows.length?rows.map(x=>{const done=!!state.seen[x.id];return `<li class="${done?'done':''}">
-    <div class="dur">${x.d?esc(x.d):'¿?'}<small>${x.d?Math.round(secs(x.d)/60)+' min':'sin dato'}</small></div>
+    <div class="dur">${x.d?esc(x.d):(waiting(x)?'…':'¿?')}<small class="${x.d?'':'pend'}">${x.d?Math.round(secs(x.d)/60)+' min':(waiting(x)?'buscando':'sin dato')}</small></div>
     <div><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.t)}</a><div class="ch">${esc(x.c||'Sin canal')}</div></div>
     <div class="ops"><button type="button" data-edit="${esc(x.id)}" aria-label="Editar">✎</button><button type="button" data-seen="${esc(x.id)}" class="${done?'on':''}" aria-label="Marcar como visto">${done?'✓ Visto':'Visto'}</button><button type="button" data-del="${esc(x.id)}" aria-label="Quitar de la lista">✕</button></div></li>`}).join(''):'<li class="empty">No hay vídeos con estos filtros.</li>';
   $('note').textContent=out?`${out} vídeo${out>1?'s':''} fuera del rango de duración (cambia mín./máx. para verlo${out>1?'s':''}).`:'';
@@ -188,25 +263,44 @@ function start(d){
     if(se!==''&&(+se<0||+se>59)){msg('Los segundos van de 0 a 59.');return}
     let d=(mi!==''||se!=='')?fmt((+mi||0)*60+(+se||0)):'';
     if(d==='0:00')d='';
-    if(editing){const x=state.v.find(v=>v.id===editing);if(x){x.url=url;x.t=$('fTit').value.trim()||x.t;x.c=$('fCh').value.trim();x.d=d}save();close();render();return}
-    if(state.v.some(v=>normUrl(v.url)===url)){msg('Ese vídeo ya está en la lista.');return}
-    const g=guess(url);
-    if(!d){$('save').disabled=true;msg('Leyendo la duración del vídeo…',true);const s=await probeDuration(url);d=s?fmt(s):''}
-    state.v.push({id:'u'+Date.now(),url,t:$('fTit').value.trim()||g.t,c:$('fCh').value.trim()||g.c,d,added:Date.now()});
-    save();close();render();
-    if(!d)msg('');
-    if(!d)$('note').textContent='No se pudo leer la duración de este vídeo: pulsa ✎ para escribirla.';
+    if(editing){const id=editing,t=$('fTit').value.trim(),c=$('fCh').value.trim();close();
+      commit(s=>{const x=s.v.find(v=>v.id===id);if(x){x.url=url;if(t&&t!==x.t){x.t=t;delete x.auto}x.c=c;x.d=d;if(d)delete x.tries}},'Editar vídeo');return}
+    if(state.v.some(v=>normUrl(v.url)===url||(v.src&&normUrl(v.src)===url))){msg('Ese vídeo ya está en la lista.');return}
+    const g=guess(url),ut=$('fTit').value.trim(),uc=$('fCh').value.trim();
+    const short=/\/share\/|fb\.watch/i.test(url);
+    if(!d&&!short){$('save').disabled=true;msg('Leyendo la duración del vídeo…',true);const s=await probeDuration(url);d=s?fmt(s):''}
+    const item={id:'u'+Date.now(),url,t:ut||g.t,c:uc||g.c,d,added:Date.now()};
+    if(!ut&&(short||/^Vídeo de /.test(g.t)||/\/reel\//.test(url)))item.auto=true;
+    close();
+    commit(s=>{if(!s.v.some(v=>v.id===item.id))s.v.push({...item})},'Añadir vídeo');
+    if(!d&&!token)$('note').textContent='No se pudo leer la duración: pulsa ✎ para escribirla, o conecta GitHub para que se complete sola.';
   });
   $('list').addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b)return;
     if(b.dataset.edit){const x=state.v.find(v=>v.id===b.dataset.edit);if(!x)return;close();editing=x.id;$('fUrl').value=x.url;$('fTit').value=x.t;$('fCh').value=x.c;{const s=secs(x.d);$('fMin').value=x.d?Math.floor(s/60):'';$('fSec').value=x.d?s%60:''}$('more').classList.add('show');$('save').textContent='Guardar';$('form').classList.add('open');$('form').scrollIntoView({block:'nearest'});$('fTit').focus();return}
-    if(b.dataset.seen){const id=b.dataset.seen;state.seen[id]=!state.seen[id];}
-    if(b.dataset.del){state.v=state.v.filter(x=>x.id!==b.dataset.del);delete state.seen[b.dataset.del];}
-    save();render();
+    if(b.dataset.seen){const id=b.dataset.seen,val=!state.seen[id];commit(s=>{if(val)s.seen[id]=true;else delete s.seen[id]},'Marcar vídeo');}
+    if(b.dataset.del){const id=b.dataset.del;commit(s=>{s.v=s.v.filter(x=>x.id!==id);delete s.seen[id]},'Quitar vídeo');}
   });
+  $('syncBtn').addEventListener('click',()=>{$('sync').classList.toggle('open');showSync()});
+  $('tokSave').addEventListener('click',async()=>{
+    const t=$('tok').value.trim();if(!t)return;
+    token=t;try{localStorage.setItem(TKEY,t)}catch(e){}
+    $('tok').value='';synced=false;syncErr='';showSync();
+    // Al conectar, une lo guardado en este navegador con lo que hay en GitHub
+    const local=state;
+    try{const {data}=await ghGet();const remote=clean(data);
+      const extra=local.v.filter(x=>!remote.v.some(r=>r.id===x.id||normUrl(r.url)===normUrl(x.url)||(r.src&&normUrl(r.src)===normUrl(x.url))));
+      if(!data||extra.length){await commit(s=>{extra.forEach(x=>{if(!s.v.some(r=>r.id===x.id))s.v.push(x)});Object.assign(s.seen,local.seen)},'Unir lista del navegador')}
+      else{state=remote;synced=true;save();render()}
+      $('sync').classList.remove('open');}
+    catch(e){syncErr=e.message}
+    showSync();
+  });
+  $('tokDel').addEventListener('click',()=>{token='';synced=false;try{localStorage.removeItem(TKEY)}catch(e){}showSync()});
+  addEventListener('visibilitychange',()=>{if(!document.hidden&&token)pull()});
   addEventListener('claude:export',e=>e.detail.setRows('#list',state.v.map(x=>({'Título':x.t,'Canal':x.c,'Duración':x.d,'Enlace':x.url,'Visto':state.seen[x.id]?'Sí':'No'}))));
   window.claude?.hot?.snapshot?.(()=>state);
-  render();
+  render();pull();
 }
 window.claude?.hot?.ready?window.claude.hot.ready(start):start(window.claude?.hot?.data??{});
 }
