@@ -73,6 +73,7 @@ header p{margin:8px 0 0;max-width:60ch}
 #err.ok{color:var(--mute)}
 .more{display:none;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
 .more.show{display:grid}
+.durf{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #probe{position:absolute;left:-10000px;top:0;width:500px;height:300px;overflow:hidden}
 </style>
 <section class="wrap">
@@ -81,7 +82,7 @@ header p{margin:8px 0 0;max-width:60ch}
     <div class="more wide" id="more">
       <label>Título<input id="fTit" type="text" placeholder="Se rellena solo si el enlace lo trae"></label>
       <label>Canal<input id="fCh" type="text" placeholder="Se rellena solo"></label>
-      <label>Duración (mm:ss o h:mm:ss)<input id="fDur" type="text" placeholder="Se lee sola del vídeo" inputmode="numeric"></label>
+      <div class="durf"><label>Minutos<input id="fMin" type="number" inputmode="numeric" min="0" max="600" step="1" placeholder="12"></label><label>Segundos<input id="fSec" type="number" inputmode="numeric" min="0" max="59" step="1" placeholder="30"></label></div>
     </div>
     <div class="acts"><button class="btn" type="submit" id="save">Añadir</button><button class="btn ghost" type="button" id="cancel">Cancelar</button><span id="err"></span></div>
   </form>
@@ -183,8 +184,10 @@ function start(d){
     e.preventDefault();
     const url=normUrl($('fUrl').value);
     if(!/^https:\/\/([a-z0-9-]+\.)*(facebook\.com|fb\.watch)\//i.test(url)){msg('El enlace debe ser de facebook.com o fb.watch.');return}
-    let d=$('fDur').value.trim();
-    if(d&&!/^\d{1,2}(:\d{2}){1,2}$/.test(d)){msg('Escribe la duración como 12:30 o 1:05:00.');return}
+    const mi=$('fMin').value.trim(),se=$('fSec').value.trim();
+    if(se!==''&&(+se<0||+se>59)){msg('Los segundos van de 0 a 59.');return}
+    let d=(mi!==''||se!=='')?fmt((+mi||0)*60+(+se||0)):'';
+    if(d==='0:00')d='';
     if(editing){const x=state.v.find(v=>v.id===editing);if(x){x.url=url;x.t=$('fTit').value.trim()||x.t;x.c=$('fCh').value.trim();x.d=d}save();close();render();return}
     if(state.v.some(v=>normUrl(v.url)===url)){msg('Ese vídeo ya está en la lista.');return}
     const g=guess(url);
@@ -196,7 +199,7 @@ function start(d){
   });
   $('list').addEventListener('click',e=>{
     const b=e.target.closest('button');if(!b)return;
-    if(b.dataset.edit){const x=state.v.find(v=>v.id===b.dataset.edit);if(!x)return;close();editing=x.id;$('fUrl').value=x.url;$('fTit').value=x.t;$('fCh').value=x.c;$('fDur').value=x.d;$('more').classList.add('show');$('save').textContent='Guardar';$('form').classList.add('open');$('form').scrollIntoView({block:'nearest'});$('fTit').focus();return}
+    if(b.dataset.edit){const x=state.v.find(v=>v.id===b.dataset.edit);if(!x)return;close();editing=x.id;$('fUrl').value=x.url;$('fTit').value=x.t;$('fCh').value=x.c;{const s=secs(x.d);$('fMin').value=x.d?Math.floor(s/60):'';$('fSec').value=x.d?s%60:''}$('more').classList.add('show');$('save').textContent='Guardar';$('form').classList.add('open');$('form').scrollIntoView({block:'nearest'});$('fTit').focus();return}
     if(b.dataset.seen){const id=b.dataset.seen;state.seen[id]=!state.seen[id];}
     if(b.dataset.del){state.v=state.v.filter(x=>x.id!==b.dataset.del);delete state.seen[b.dataset.del];}
     save();render();
