@@ -219,9 +219,10 @@ async function commit(fn,message){
 }
 async function pull(){
   if(!token){showSync();
-    // Sin token: si este navegador no tiene lista guardada, muestra la de GitHub
-    let has=false;try{has=!!localStorage.getItem(KEY)}catch(e){}
-    if(!has)try{const {data}=await ghGet();if(data){state=clean(data);save();render()}}catch(e){}
+    // Sin token: la lista de GitHub manda; se le suma lo añadido en este navegador
+    try{const {data}=await ghGet();if(data){const r=clean(data),l=state;
+      const extra=l.v.filter(x=>!r.v.some(y=>y.id===x.id||normUrl(y.url)===normUrl(x.url)||(y.src&&normUrl(y.src)===normUrl(x.url))));
+      state={v:r.v.concat(extra),seen:{...r.seen,...l.seen}};save();render()}}catch(e){}
     return}
   try{const {data}=await ghGet();
     if(data){state=clean(data);synced=true;syncErr='';save();render();poll()}
