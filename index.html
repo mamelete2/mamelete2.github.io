@@ -49,6 +49,12 @@ header p{margin:8px 0 0;max-width:60ch}
 .btn{min-height:44px;padding:0 18px;border-radius:8px;border:0;background:var(--ink);color:var(--bg);font-weight:600}
 .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
 .hidden-note{font-size:14px;color:var(--mute);margin:10px 0 0}
+.seg{display:flex;gap:0;margin-top:14px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{flex:1;min-height:44px;border:0;border-right:1px solid var(--line);background:transparent;color:var(--ink);font-weight:600}
+.seg button:last-child{border-right:0}
+.seg button.on{background:var(--ink);color:var(--bg)}
+.seg span{font-weight:400;opacity:.7}
+.hidden-note:empty{display:none}
 #sync{display:none;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin:14px 0 0;font-size:15px}
 #sync.open,#sync.warn{display:block}
 #sync.warn:not(.open) #syncForm{display:none}
@@ -62,10 +68,7 @@ header p{margin:8px 0 0;max-width:60ch}
 <section class="wrap">
   <div class="bar">
     <label class="q">Buscar<input id="q" type="search" placeholder="Título o canal"></label>
-    <label>Mín. (min)<input id="min" class="n" type="number" min="0" value="5"></label>
-    <label>Máx. (min)<input id="max" class="n" type="number" min="0" value="30"></label>
-    <label>Orden<select id="ord"><option value="dur">Más cortos primero</option><option value="durd">Más largos primero</option><option value="ch">Por canal</option><option value="new">Últimos añadidos</option></select></label>
-    <label>Mostrar<select id="seen"><option value="all">Todos</option><option value="todo">Pendientes</option><option value="done">Vistos</option></select></label>
+    <label>Orden<select id="ord"><option value="new">Últimos añadidos</option><option value="date">Fecha de subida (recientes)</option><option value="dur">Más cortos primero</option><option value="durd">Más largos primero</option><option value="ch">Por canal</option></select></label>
     <button class="btn" id="addBtn" type="button">+ Añadir vídeo</button>
     <button class="btn ghost" id="syncBtn" type="button">GitHub</button>
   </div>
@@ -76,6 +79,11 @@ header p{margin:8px 0 0;max-width:60ch}
       <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Crear token</a>: «Only select repositories» → mamelete2.github.io, y en permisos «Contents: Read and write».</p>
       <div class="row"><input id="tok" type="password" autocomplete="off" placeholder="github_pat_…"><button class="btn" id="tokSave" type="button">Conectar</button><button class="btn ghost" id="tokDel" type="button">Desconectar</button></div>
     </div>
+  </div>
+  <div class="seg" id="seg" role="tablist">
+    <button type="button" data-f="all" class="on">Todos <span id="cA"></span></button>
+    <button type="button" data-f="todo">Pendientes <span id="cP"></span></button>
+    <button type="button" data-f="done">Vistos <span id="cV"></span></button>
   </div>
   <p class="hidden-note" id="note"></p>
 </section>
@@ -150,7 +158,9 @@ const KEY='fbEnglishVideos.v1';
 const $=i=>document.getElementById(i);
 const secs=d=>String(d).trim().split(':').reduce((a,b)=>a*60+(+b||0),0);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let state;
+let state,seenF='all';
+const MES=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+const fdate=f=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(f||'');return m?`${+m[3]} ${MES[+m[2]-1]} ${m[1]}`:''};
 
 const fmt=s=>{s=Math.round(s);const h=Math.floor(s/3600),m=Math.floor(s%3600/60),r=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${r}`:`${m}:${r}`};
 function normUrl(u){u=String(u).trim();if(!/^https?:\/\//i.test(u))u='https://'+u;try{const x=new URL(u);x.protocol='https:';if(/(^|\.)facebook\.com$/i.test(x.hostname))x.hostname='www.facebook.com';x.hash='';
@@ -233,23 +243,27 @@ function showSync(){
 }
 
 function render(){
-  const q=$('q').value.trim().toLowerCase(),mn=(+$('min').value||0)*60,mxv=$('max').value,mx=mxv===''?Infinity:+mxv*60,ord=$('ord').value,sf=$('seen').value;
-  let rows=state.v.filter(x=>{const s=secs(x.d);return (!x.d||s>=mn&&s<=mx)&&(!q||(x.t+' '+x.c).toLowerCase().includes(q))&&(sf==='all'||(sf==='done')===!!state.seen[x.id])});
-  const out=state.v.filter(x=>{const s=secs(x.d);return x.d&&(s<mn||s>mx)}).length;
-  const by={dur:(a,b)=>secs(a.d)-secs(b.d),durd:(a,b)=>secs(b.d)-secs(a.d),ch:(a,b)=>a.c.localeCompare(b.c)||secs(a.d)-secs(b.d),new:(a,b)=>b.added-a.added}[ord];
+  const q=$('q').value.trim().toLowerCase(),ord=$('ord').value,sf=seenF;
+  let rows=state.v.filter(x=>(!q||(x.t+' '+x.c).toLowerCase().includes(q))&&(sf==='all'||(sf==='done')===!!state.seen[x.id]));
+  const nv=state.v.filter(x=>state.seen[x.id]).length;
+  $('cA').textContent=state.v.length;$('cV').textContent=nv;$('cP').textContent=state.v.length-nv;
+  const by={dur:(a,b)=>secs(a.d)-secs(b.d),durd:(a,b)=>secs(b.d)-secs(a.d),ch:(a,b)=>(a.c||'').localeCompare(b.c||'')||secs(a.d)-secs(b.d),new:(a,b)=>b.added-a.added,date:(a,b)=>(b.f||'').localeCompare(a.f||'')}[ord];
   rows.sort(by);
   $('list').innerHTML=rows.length?rows.map(x=>{const done=!!state.seen[x.id];return `<li class="${done?'done':''}">
-    <div class="dur">${x.d?esc(x.d):(waiting(x)?'…':'¿?')}<small class="${x.d?'':'pend'}">${x.d?Math.round(secs(x.d)/60)+' min':(waiting(x)?'buscando':'sin dato')}</small></div>
+    <div class="dur">${x.d?esc(x.d):(waiting(x)?'…':'¿?')}<small class="${x.d?'':'pend'}">${x.f?esc(fdate(x.f)):(waiting(x)?'buscando':'sin fecha')}</small></div>
     <div><a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.t)}</a><div class="ch">${esc(x.c||'Sin canal')}</div></div>
     <div class="ops"><button type="button" data-edit="${esc(x.id)}" aria-label="Editar">✎</button><button type="button" data-seen="${esc(x.id)}" class="${done?'on':''}" aria-label="Marcar como visto">${done?'✓ Visto':'Visto'}</button><button type="button" data-del="${esc(x.id)}" aria-label="Quitar de la lista">✕</button></div></li>`}).join(''):'<li class="empty">No hay vídeos con estos filtros.</li>';
-  $('note').textContent=out?`${out} vídeo${out>1?'s':''} fuera del rango de duración (cambia mín./máx. para verlo${out>1?'s':''}).`:'';
   const tot=state.v.reduce((a,x)=>a+secs(x.d),0);
   $('sN').textContent=state.v.length;$('sT').textContent=Math.round(tot/60)+' min';$('sV').textContent=state.v.filter(x=>state.seen[x.id]).length;
 }
 
 function start(d){
   state=(d&&d.v)?d:load();
-  ['q','min','max','ord','seen'].forEach(i=>$(i).addEventListener('input',render));
+  ['q','ord'].forEach(i=>$(i).addEventListener('input',render));
+  try{seenF=localStorage.getItem(KEY+'.f')||'all'}catch(e){}
+  const setF=f=>{seenF=f;document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('on',b.dataset.f===f));try{localStorage.setItem(KEY+'.f',f)}catch(e){}render()};
+  $('seg').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setF(b.dataset.f)});
+  document.querySelectorAll('#seg button').forEach(b=>b.classList.toggle('on',b.dataset.f===seenF));
   let editing=null;
   const msg=(t,ok)=>{$('err').textContent=t;$('err').className=ok?'ok':''};
   const close=()=>{$('form').reset();$('form').classList.remove('open');$('more').classList.remove('show');$('save').textContent='Añadir';$('save').disabled=false;editing=null;msg('')};
