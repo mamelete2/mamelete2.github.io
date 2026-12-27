@@ -130,9 +130,24 @@ header p{margin:8px 0 0;max-width:60ch}
 .empty{padding:30px 0;color:var(--mute)}
 @media(max-width:560px){#list li{grid-template-columns:70px minmax(0,1fr)}.ops{grid-column:2}}
 footer{font-size:13px;color:var(--mute);padding:0 0 40px}
+.bk{background:var(--mint);color:#0b0b0b;border-radius:12px;padding:16px;margin:0 0 24px}
+.bk h2{font-size:22px;margin-bottom:6px}
+.bk p{margin:0 0 12px;font-size:15px}
+.bk .row{display:flex;gap:10px;flex-wrap:wrap}
+.bk .btn{background:#0b0b0b;color:#fff}
+.bk .btn.ghost{background:transparent;color:#0b0b0b;border-color:#0b0b0b}
+#bkMsg{margin:10px 0 0;font-weight:600}
+#bkMsg:empty{display:none}
 </style>
 <section class="wrap">
   <ul id="list"></ul>
+  <div class="bk">
+    <h2>Copia de seguridad</h2>
+    <p>Guarda tu lista en un archivo (en el iPhone: «Guardar en Archivos» → Google Drive) y recupérala en cualquier dispositivo.</p>
+    <div class="row"><button class="btn" id="bkSave" type="button">Guardar copia</button><button class="btn ghost" id="bkLoad" type="button">Recuperar copia</button>
+      <input id="bkFile" type="file" accept=".json,application/json,text/plain" hidden></div>
+    <p id="bkMsg" role="status"></p>
+  </div>
   <footer>Los vídeos iniciales son de páginas públicas de Facebook (JForrest English, mmmEnglish, Speak English with Vanessa y Learn English with TV Series), con la duración que mostraba Facebook el 21/12/2026. Con GitHub conectado, la lista se guarda en videos.json de tu repositorio y GitHub completa el título y la duración en uno o dos minutos. Si algún dato no aparece, pulsa ✎ para escribirlo.</footer>
 </section>
 
@@ -310,6 +325,26 @@ function start(d){
       $('sync').classList.remove('open');}
     catch(e){syncErr=e.message}
     showSync();
+  });
+  // ---- Copia de seguridad en archivo (para Google Drive) ----
+  $('bkSave').addEventListener('click',async()=>{
+    const now=new Date(),day=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+    const name=`videos-ingles-${day}.json`,txt=JSON.stringify({app:'videos-ingles',saved:now.toISOString(),...state},null,1);
+    const file=new File([txt],name,{type:'application/json'});
+    try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:name});$('bkMsg').textContent=`Copia lista: ${state.v.length} vídeos.`;return}}
+    catch(e){if(e.name==='AbortError')return}
+    const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+    $('bkMsg').textContent=`Copia descargada (${state.v.length} vídeos). Súbela a Google Drive.`;
+  });
+  $('bkLoad').addEventListener('click',()=>$('bkFile').click());
+  $('bkFile').addEventListener('change',async()=>{
+    const f=$('bkFile').files[0];$('bkFile').value='';if(!f)return;
+    try{const d=clean(JSON.parse(await f.text()));if(!d.v.length)throw 0;
+      const add=d.v.filter(x=>x&&x.url&&!state.v.some(y=>y.id===x.id||normUrl(y.url)===normUrl(x.url)||(y.src&&normUrl(y.src)===normUrl(x.url))));
+      await commit(s=>{add.forEach(x=>{if(!s.v.some(y=>y.id===x.id))s.v.push(x)});Object.assign(s.seen,d.seen)},'Recuperar copia de seguridad');
+      $('bkMsg').textContent=add.length?`Recuperados ${add.length} vídeos (los que ya tenías no se duplican).`:'Todos los vídeos de la copia ya estaban en la lista.';
+    }catch(e){$('bkMsg').textContent='Ese archivo no es una copia de esta app.'}
   });
   $('tokDel').addEventListener('click',()=>{token='';synced=false;try{localStorage.removeItem(TKEY)}catch(e){}showSync()});
   addEventListener('visibilitychange',()=>{if(!document.hidden&&token)pull()});
